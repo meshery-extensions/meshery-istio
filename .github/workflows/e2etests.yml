@@ -14,6 +14,13 @@ on:
   release:
     types: [published]
 jobs:
+  CheckCompatibilityReports:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test report generation
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py' -v
+
   SetPatternfileForServicemeshInstall:
     runs-on: ubuntu-22.04
     outputs:
@@ -42,11 +49,11 @@ jobs:
       - name: Uploading file
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: patternfile
+          name: patternfile-servicemesh-install
           path: ./.github/install/deploy.yaml
 
   TestIstioForServicemeshInstall:
-    needs: SetPatternfileForServicemeshInstall
+    needs: [SetPatternfileForServicemeshInstall, SetPatternfileForServicemeshAndAddon]
     uses: meshery/meshery/.github/workflows/test_adaptersv2.yaml@master
     with:
       expected_resources: istiod,istio-egressgateway,istio-ingressgateway
@@ -61,73 +68,12 @@ jobs:
       sm_version: ${{ needs.SetPatternfileForServicemeshInstall.outputs.sm_version }}
       adapter_version: ${{ needs.SetPatternfileForServicemeshInstall.outputs.adapter_version }}
       output_filename: data.json
+      job_type: istio-install
     secrets:
       token: ${{ secrets.PROVIDER_TOKEN }}
 
-  UpdateDocsForServicemeshInstall:
-    needs: TestIstioForServicemeshInstall
-    if: "always() && github.event_name != 'pull_request' "
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Skip if needed
-        run: |
-          echo "this is it ${{ needs.SkipIfNeeded.outputs.skipdocupdate }} "
-          if [ "${{github.event_name }}" == "push" ];then
-            echo "version=edge" >> $GITHUB_ENV
-          fi
-          if [ "${{github.event_name }}" == "release" ];then
-            echo "version=${GITHUB_REF/refs\/tags\//}" >> $GITHUB_ENV
-          fi
-      - uses: actions/checkout@v4
-        with:
-          repository: meshery/meshery
-          token: ${{ secrets.GH_ACCESS_TOKEN }}
-      - name: DownloadJSON
-        uses: actions/download-artifact@v4
-        with:
-          name: patternfile
-      - name: Add commit SHORT_SHA
-        run: echo "SHORT_SHA=`echo ${GITHUB_SHA} | cut -c1-8`" >> $GITHUB_ENV
-      - name: echo results
-        run: |
-          pretty=$(jq . data.json)
-          rm data.json
-
-          cd ./docs/content/en/project/compatibility/meshery-istio
-          touch data.json
-          echo $pretty > data.json
-          cat data.json
-          touch test.md
-          filename=(`date +%m-%d-%Y-%H-%M-%m_${SHORT_SHA}`)
-          echo $filename
-          echo "---
-          timestamp: $(jq '.metadata.runon| strptime("%a %b %e %X %Z %Y") | strftime("%Y-%m-%d %X %Z %a")' data.json)
-          meshery-component: meshery-istio
-          meshery-component-version: $version
-          meshery-server-version: $(jq '.metadata."meshery-server-version"' data.json)
-          k8s-distro: minikube
-          k8s-version: $(jq '.metadata.k8s_version' data.json)
-          service-mesh: istio
-          service-mesh-version: $(jq '.metadata.service_mesh_version' data.json)
-          tests:
-            pod/istiod: $(jq '.resources_status."pod/istiod"' data.json)
-            pod/istio-egressgateway: $(jq '.resources_status."pod/istio-egressgateway"' data.json)
-            pod/istio-ingressgateway:  $(jq '.resources_status."pod/istio-ingressgateway"' data.json)
-          overall-status: $(jq '."overall-status"' data.json)
-          ---" >  test.md
-          mv test.md $filename.md
-          rm data.json
-      - name: Commit
-        uses: stefanzweifel/git-auto-commit-action@v4
-        with:
-          file_pattern: docs
-          commit_user_name: l5io
-          commit_user_email: ci@layer5.io
-          commit_author: ${{ github.actor }} <${{ github.actor }}@users.noreply.github.com>
-          commit_options: "--signoff"
-          commit_message: "[Docs] Test status of adapter"
-
   SetPatternfileForServicemeshAndAddon:
+    needs: [SetPatternfileForServicemeshInstall, SetPatternfileForServicemeshAndSampleApp]
     runs-on: ubuntu-22.04
     outputs:
       sm_version: ${{ steps.gettag.outputs.release }}
@@ -154,11 +100,18 @@ jobs:
           yq e -i '.services.grafana.version="${{ steps.gettag.outputs.release }}"' ./.github/install/deploywithaddons.yaml 
           yq e -i '.services.prometheus.version="${{ steps.gettag.outputs.release }}"' ./.github/install/deploywithaddons.yaml 
           cat ./.github/install/deploywithaddons.yaml
-      - name: Uploading file
-        uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: patternfile-servicemesh-addon
-          path: ./.github/install/deploywithaddons.yaml
+          pattern: patternfile-servicemesh-*
+          path: patterns
+          merge-multiple: true
+      - name: Collect patternfiles for the shared test workflow
+        run: cp .github/install/deploywithaddons.yaml patterns/
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: patternfile
+          path: patterns/*.yaml
+          if-no-files-found: error
 
   TestIstioForServicemeshAndAddon:
     needs: SetPatternfileForServicemeshAndAddon
@@ -176,73 +129,9 @@ jobs:
       sm_version: ${{ needs.SetPatternfileForServicemeshAndAddon.outputs.sm_version }}
       adapter_version: ${{ needs.SetPatternfileForServicemeshAndAddon.outputs.adapter_version }}
       output_filename: data.json
+      job_type: istio-addon
     secrets:
       token: ${{ secrets.PROVIDER_TOKEN }}
-
-  UpdateDocsForServicemeshAndAddon:
-    needs: TestIstioForServicemeshAndAddon
-    if: "always() && github.event_name != 'pull_request' "
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Skip if needed
-        run: |
-          echo "this is it ${{ needs.SkipIfNeeded.outputs.skipdocupdate }} "
-          if [ "${{github.event_name }}" == "push" ];then
-            echo "version=edge" >> $GITHUB_ENV
-          fi
-          if [ "${{github.event_name }}" == "release" ];then
-            echo "version=${GITHUB_REF/refs\/tags\//}" >> $GITHUB_ENV
-          fi
-      - uses: actions/checkout@v4
-        with:
-          repository: meshery/meshery
-          token: ${{ secrets.GH_ACCESS_TOKEN }}
-      - name: DownloadJSON
-        uses: actions/download-artifact@v4
-        with:
-          name: patternfile-servicemesh-addon
-      - name: Add commit SHORT_SHA
-        run: echo "SHORT_SHA=`echo ${GITHUB_SHA} | cut -c1-8`" >> $GITHUB_ENV
-      - name: echo results
-        run: |
-          pretty=$(jq . data.json)
-          rm data.json
-
-          cd ./docs/content/en/project/compatibility/meshery-istio
-          touch data.json
-          echo $pretty > data.json
-          cat data.json
-          touch test.md
-          filename=(`date +%m-%d-%Y-%H-%M-%m_${SHORT_SHA}`)
-          echo $filename
-          echo "---
-          timestamp: $(jq '.metadata.runon| strptime("%a %b %e %X %Z %Y") | strftime("%Y-%m-%d %X %Z %a")' data.json)
-          meshery-component: meshery-istio
-          meshery-component-version: $version
-          meshery-server-version: $(jq '.metadata."meshery-server-version"' data.json)
-          k8s-distro: minikube
-          k8s-version: $(jq '.metadata.k8s_version' data.json)
-          service-mesh: istio
-          service-mesh-version: $(jq '.metadata.service_mesh_version' data.json)
-          tests:
-            pod/istiod: $(jq '.resources_status."pod/istiod"' data.json)
-            pod/istio-egressgateway: $(jq '.resources_status."pod/istio-egressgateway"' data.json)
-            pod/istio-ingressgateway:  $(jq '.resources_status."pod/istio-ingressgateway"' data.json)
-            pod/grafana-addon: $(jq '.resources_status."pod/grafana"' data.json)
-            pod/prometheus-addon: $(jq '.resources_status."pod/prometheus"' data.json)
-          overall-status: $(jq '."overall-status"' data.json)
-          ---" >  test.md
-          mv test.md $filename.md
-          rm data.json
-      - name: Commit
-        uses: stefanzweifel/git-auto-commit-action@v4
-        with:
-          file_pattern: docs
-          commit_user_name: l5io
-          commit_user_email: ci@layer5.io
-          commit_author: ${{ github.actor }} <${{ github.actor }}@users.noreply.github.com>
-          commit_options: "--signoff"
-          commit_message: "[Docs] Test status of adapter"
 
   SetPatternfileForServicemeshAndSampleApp:
     runs-on: ubuntu-22.04
@@ -276,7 +165,7 @@ jobs:
           path: ./.github/install/deploywithsampleapp.yaml
 
   TestIstioForServicemeshAndSampleApp:
-    needs: SetPatternfileForServicemeshAndSampleApp
+    needs: [SetPatternfileForServicemeshAndSampleApp, SetPatternfileForServicemeshAndAddon]
     uses: meshery/meshery/.github/workflows/test_adaptersv2.yaml@master
     with:
       expected_resources: istiod,details,productpage,ratings,reviews-v1,reviews-v2,reviews-v3
@@ -291,69 +180,39 @@ jobs:
       sm_version: ${{ needs.SetPatternfileForServicemeshAndSampleApp.outputs.sm_version }}
       adapter_version: ${{ needs.SetPatternfileForServicemeshAndSampleApp.outputs.adapter_version }}
       output_filename: data.json
+      job_type: istio-sample-app
     secrets:
       token: ${{ secrets.PROVIDER_TOKEN }}
 
-  UpdateDocsForServicemeshAndSampleApp:
-    needs: TestIstioForServicemeshAndSampleApp
-    if: "always() && github.event_name != 'pull_request'"
+  UpdateCompatibilityDocs:
+    needs:
+      - CheckCompatibilityReports
+      - TestIstioForServicemeshInstall
+      - TestIstioForServicemeshAndAddon
+      - TestIstioForServicemeshAndSampleApp
+    if: >-
+      ${{ !cancelled() && needs.CheckCompatibilityReports.result == 'success' &&
+          github.event_name != 'pull_request' && !github.event.repository.fork }}
     runs-on: ubuntu-22.04
     steps:
-      - name: Skip if needed
-        run: |
-          echo "this is it ${{ needs.SkipIfNeeded.outputs.skipdocupdate }} "
-          if [ "${{github.event_name }}" == "push" ];then
-            echo "version=edge" >> $GITHUB_ENV
-          fi
-          if [ "${{github.event_name }}" == "release" ];then
-            echo "version=${GITHUB_REF/refs\/tags\//}" >> $GITHUB_ENV
-          fi
+      - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           repository: meshery/meshery
           token: ${{ secrets.GH_ACCESS_TOKEN }}
-      - name: DownloadJSON
-        uses: actions/download-artifact@v4
+          path: meshery
+      - uses: actions/download-artifact@v4
         with:
-          name: patternfile-servicemesh-sample-app
-      - name: Add commit SHORT_SHA
-        run: echo "SHORT_SHA=`echo ${GITHUB_SHA} | cut -c1-8`" >> $GITHUB_ENV
-      - name: echo results
-        run: |
-          pretty=$(jq . data.json)
-          rm data.json
-
-          cd ./docs/content/en/project/compatibility/meshery-istio
-          touch data.json
-          echo $pretty > data.json
-          cat data.json
-          touch test.md
-          filename=(`date +%m-%d-%Y-%H-%M-%m_${SHORT_SHA}`)
-          echo $filename
-          echo "---
-          timestamp: $(jq '.metadata.runon| strptime("%a %b %e %X %Z %Y") | strftime("%Y-%m-%d %X %Z %a")' data.json)
-          meshery-component: meshery-istio
-          meshery-component-version: $version
-          meshery-server-version: $(jq '.metadata."meshery-server-version"' data.json)
-          k8s-distro: minikube
-          k8s-version: $(jq '.metadata.k8s_version' data.json)
-          service-mesh: istio
-          service-mesh-version: $(jq '.metadata.service_mesh_version' data.json)
-          tests:
-            pod/istiod: $(jq '.resources_status."pod/istiod"' data.json)
-            pod/details: $(jq '.resources_status."pod/details"' data.json)
-            pod/productpage: $(jq '.resources_status."pod/productpage"' data.json)
-            pod/ratings: $(jq '.resources_status."pod/ratings"' data.json)
-            pod/reviews-v1: $(jq '.resources_status."pod/reviews-v1"' data.json)
-            pod/reviews-v2: $(jq '.resources_status."pod/reviews-v2"' data.json)
-            pod/reviews-v3: $(jq '.resources_status."pod/reviews-v3"' data.json)
-          overall-status: $(jq '."overall-status"' data.json)
-          ---" >  test.md
-          mv test.md $filename.md
-          rm data.json
-      - name: Commit
-        uses: stefanzweifel/git-auto-commit-action@v4
+          pattern: istio-*-data.json-v*
+          path: results
+      - name: Write one compatibility page per report
+        run: >-
+          python3 .github/scripts/write_compatibility_docs.py
+          results meshery/docs/content/en/project/compatibility/meshery-istio
+          "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - uses: stefanzweifel/git-auto-commit-action@v4
         with:
+          repository: meshery
           file_pattern: docs
           commit_user_name: l5io
           commit_user_email: ci@layer5.io

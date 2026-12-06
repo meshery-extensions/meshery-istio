@@ -26,7 +26,7 @@ func (istio *Istio) installAddon(namespace string, del bool, service string, pat
 		st = status.Removing
 	}
 
-	istio.Log.Debug(fmt.Sprintf("Overidden namespace: %s", namespace))
+	istio.Log.Debug(fmt.Sprintf("Overridden namespace: %s", namespace))
 	namespace = "istio-system"
 	var wg sync.WaitGroup
 	var errMx sync.Mutex

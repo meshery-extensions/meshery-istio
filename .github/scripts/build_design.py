@@ -5,6 +5,17 @@ import sys
 from itertools import chain
 from uuid import NAMESPACE_URL, uuid5
 
+# Cluster-scoped resources in the generated Istio manifests and samples.
+# Namespaced resources may omit metadata.namespace to use the default.
+CLUSTER_SCOPED_KINDS = {
+    "Namespace",
+    "ClusterRole",
+    "ClusterRoleBinding",
+    "CustomResourceDefinition",
+    "MutatingWebhookConfiguration",
+    "ValidatingWebhookConfiguration",
+}
+
 
 def build_design(name, manifests):
     # mesheryctl imports the file and also sends its original bytes to /deploy.
@@ -28,7 +39,7 @@ def build_design(name, manifests):
                 "component": {"kind": kind, "version": resource["apiVersion"]},
                 "modelReference": {"name": "kubernetes"},
                 "metadata": {
-                    "isNamespaced": bool(namespace),
+                    "isNamespaced": kind not in CLUSTER_SCOPED_KINDS,
                     "dependsOn": ["istio-system"]
                     if namespace == "istio-system"
                     else [],

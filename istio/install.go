@@ -398,7 +398,7 @@ func (istio *Istio) getExecutable(release, dirName string) (string, error) {
 	}
 
 	istio.Log.Info("Using istioctl from the downloaded release bundle...")
-	executable = path.Join(dirName, "bin", binaryName)
+	executable = path.Join(downloadLocation, dirName, "bin", binaryName)
 	if _, err := os.Stat(executable); err == nil {
 		return executable, nil
 	}

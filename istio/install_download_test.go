@@ -41,6 +41,9 @@ func TestDownloadTarReportsStatus(t *testing.T) {
 // The adapter reuses a release folder that is already there, so a failed
 // extraction must not leave one behind.
 func TestFailedExtractionIsNotReused(t *testing.T) {
+	if platform == "windows" {
+		t.Skip("the release for Windows is a zip, these archives are tar files")
+	}
 	oldLocation, oldTransport := downloadLocation, http.DefaultClient.Transport
 	t.Cleanup(func() { downloadLocation, http.DefaultClient.Transport = oldLocation, oldTransport })
 	downloadLocation = t.TempDir()
@@ -89,6 +92,9 @@ func (f readFunc) Read(p []byte) (int, error) { return f(p) }
 // While one install is still unpacking, another one must not see the release
 // folder, because it would use it as it is.
 func TestReleaseAppearsOnlyWhenComplete(t *testing.T) {
+	if platform == "windows" {
+		t.Skip("the release for Windows is a zip, these archives are tar files")
+	}
 	oldLocation, oldTransport := downloadLocation, http.DefaultClient.Transport
 	t.Cleanup(func() { downloadLocation, http.DefaultClient.Transport = oldLocation, oldTransport })
 	downloadLocation = t.TempDir()

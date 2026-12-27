@@ -6,8 +6,12 @@ import (
 	"compress/gzip"
 	"io"
 	"net/http"
+	"os"
+	"path"
 	"strings"
 	"testing"
+
+	"github.com/layer5io/meshery-adapter-library/adapter"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -31,6 +35,50 @@ func TestDownloadTarReportsStatus(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not mention %q", err, want)
 		}
+	}
+}
+
+// The adapter reuses a release folder that is already there, so a failed
+// extraction must not leave one behind.
+func TestFailedExtractionIsNotReused(t *testing.T) {
+	oldLocation, oldTransport := downloadLocation, http.DefaultClient.Transport
+	t.Cleanup(func() { downloadLocation, http.DefaultClient.Transport = oldLocation, oldTransport })
+	downloadLocation = t.TempDir()
+
+	var archive bytes.Buffer
+	gz := gzip.NewWriter(&archive)
+	tw := tar.NewWriter(gz)
+	for _, header := range []*tar.Header{
+		{Name: "istio-0.0.1/", Typeflag: tar.TypeDir, Mode: 0750},
+		{Name: "istio-0.0.1/link", Typeflag: tar.TypeSymlink, Linkname: "elsewhere"},
+	} {
+		if err := tw.WriteHeader(header); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	downloads := 0
+	http.DefaultClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		downloads++
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(bytes.NewReader(archive.Bytes())), Request: req}, nil
+	})
+
+	mesh := &Istio{Adapter: adapter.Adapter{Log: getLoggerHandler(t)}}
+	for call := 1; call <= 2; call++ {
+		if _, err := mesh.getIstioRelease("0.0.1"); err == nil {
+			t.Fatalf("call %d: expected an error for a release that cannot be unpacked", call)
+		}
+		if _, err := os.Stat(path.Join(downloadLocation, "istio-0.0.1")); !os.IsNotExist(err) {
+			t.Errorf("call %d: the partly unpacked release is still there (stat error: %v)", call, err)
+		}
+	}
+	if downloads != 2 {
+		t.Errorf("downloads = %d, want 2", downloads)
 	}
 }
 

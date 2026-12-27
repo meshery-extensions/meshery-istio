@@ -198,6 +198,8 @@ func (istio *Istio) getIstioRelease(release string) (string, error) {
 
 	err = extractTar(res)
 	if err != nil {
+		// A partly unpacked release would be taken for a complete one on the next call.
+		_ = os.RemoveAll(path.Join(downloadLocation, releaseName))
 		return "", ErrGettingIstioRelease(err)
 	}
 

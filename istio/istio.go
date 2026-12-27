@@ -91,8 +91,9 @@ func (istio *Istio) ApplyOperation(ctx context.Context, opReq adapter.OperationR
 			appName := operations[opReq.OperationName].AdditionalProperties[common.ServiceName]
 			stat, err := hh.installSampleApp(opReq.Namespace, opReq.IsDeleteOperation, operations[opReq.OperationName].Templates, kubeConfigs)
 			if err != nil {
-				ee.Summary = fmt.Sprintf("Error while %s Istio service mesh", stat)
-				ee.Details = err.Error()
+				ee.Summary = fmt.Sprintf("Error while %s %s application", stat, appName)
+				// The resources are applied one by one, so the ones before the failure stay.
+				ee.Details = fmt.Sprintf("Some resources of the application may already have been changed: %s", err.Error())
 				ee.ErrorCode = errors.GetCode(err)
 				ee.ProbableCause = errors.GetCause(err)
 				ee.SuggestedRemediation = errors.GetRemedy(err)

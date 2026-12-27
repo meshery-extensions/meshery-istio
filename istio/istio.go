@@ -2,8 +2,8 @@ package istio
 
 import (
 	"context"
-	"fmt"
 	stderrors "errors"
+	"fmt"
 
 	"github.com/layer5io/meshery-adapter-library/adapter"
 	"github.com/layer5io/meshery-adapter-library/common"

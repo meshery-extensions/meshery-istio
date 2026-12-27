@@ -82,6 +82,76 @@ func TestFailedExtractionIsNotReused(t *testing.T) {
 	}
 }
 
+type readFunc func([]byte) (int, error)
+
+func (f readFunc) Read(p []byte) (int, error) { return f(p) }
+
+// While one install is still unpacking, another one must not see the release
+// folder, because it would use it as it is.
+func TestReleaseAppearsOnlyWhenComplete(t *testing.T) {
+	oldLocation, oldTransport := downloadLocation, http.DefaultClient.Transport
+	t.Cleanup(func() { downloadLocation, http.DefaultClient.Transport = oldLocation, oldTransport })
+	downloadLocation = t.TempDir()
+	release := path.Join(downloadLocation, "istio-0.0.1")
+
+	var archive bytes.Buffer
+	gz := gzip.NewWriter(&archive)
+	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&tar.Header{Name: "istio-0.0.1/", Typeflag: tar.TypeDir, Mode: 0750}); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	firstPart := archive.Len()
+	if err := tw.WriteHeader(&tar.Header{Name: "istio-0.0.1/manifest.yaml", Typeflag: tar.TypeReg, Mode: 0600, Size: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte("ok")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	checked := false
+	http.DefaultClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		// The folder entry is unpacked before the rest of the archive is read.
+		rest := bytes.NewReader(archive.Bytes()[firstPart:])
+		body := io.MultiReader(bytes.NewReader(archive.Bytes()[:firstPart]), readFunc(func(p []byte) (int, error) {
+			if !checked {
+				checked = true
+				if _, err := os.Stat(release); !os.IsNotExist(err) {
+					t.Errorf("the release folder is visible before it is complete (stat error: %v)", err)
+				}
+			}
+			return rest.Read(p)
+		}))
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(body), Request: req}, nil
+	})
+
+	mesh := &Istio{Adapter: adapter.Adapter{Log: getLoggerHandler(t)}}
+	if _, err := mesh.getIstioRelease("0.0.1"); err != nil {
+		t.Fatal(err)
+	}
+	if !checked {
+		t.Error("the archive was not read in two parts")
+	}
+	if _, err := os.Stat(path.Join(release, "manifest.yaml")); err != nil {
+		t.Error(err)
+	}
+	entries, err := os.ReadDir(downloadLocation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("%d entries in the download folder, want only the release", len(entries))
+	}
+}
+
 func TestTarxzfRejectsUnsupportedEntry(t *testing.T) {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)

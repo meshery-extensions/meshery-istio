@@ -196,11 +196,24 @@ func (istio *Istio) getIstioRelease(release string) (string, error) {
 		return "", ErrGettingIstioRelease(err)
 	}
 
-	err = extractTar(res)
+	// A partly unpacked release would be taken for a complete one by the next call, or by another install that runs
+	// at the same time. So unpack it elsewhere and move it into place once it is complete.
+	unpacked, err := os.MkdirTemp(downloadLocation, releaseName+"-")
 	if err != nil {
-		// A partly unpacked release would be taken for a complete one on the next call.
-		_ = os.RemoveAll(path.Join(downloadLocation, releaseName))
+		_ = res.Body.Close()
 		return "", ErrGettingIstioRelease(err)
+	}
+	defer func() { _ = os.RemoveAll(unpacked) }()
+
+	if err := extractTar(unpacked, res); err != nil {
+		return "", ErrGettingIstioRelease(err)
+	}
+	releasePath := path.Join(downloadLocation, releaseName)
+	if err := os.Rename(path.Join(unpacked, releaseName), releasePath); err != nil {
+		// Another install of this version may have finished first, then its files are used.
+		if _, statErr := os.Stat(releasePath); statErr != nil {
+			return "", ErrGettingIstioRelease(err)
+		}
 	}
 
 	return releaseName, nil
@@ -232,7 +245,7 @@ func downloadTar(releaseName, release string) (*http.Response, error) {
 	return resp, nil
 }
 
-func extractTar(res *http.Response) error {
+func extractTar(location string, res *http.Response) error {
 	// Close the response body
 	defer func() {
 		if err := res.Body.Close(); err != nil {
@@ -244,12 +257,12 @@ func extractTar(res *http.Response) error {
 	case "darwin":
 		fallthrough
 	case "linux":
-		if err := tarxzf(downloadLocation, res.Body); err != nil {
+		if err := tarxzf(location, res.Body); err != nil {
 			//ErrExtracingFromTar
 			return ErrUnpackingTar(err)
 		}
 	case "windows":
-		if err := unzip(downloadLocation, res.Body); err != nil {
+		if err := unzip(location, res.Body); err != nil {
 			return ErrUnpackingTar(err)
 		}
 	}

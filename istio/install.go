@@ -224,7 +224,7 @@ func downloadTar(releaseName, release string) (*http.Response, error) {
 
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
-		return nil, ErrDownloadingTar(err)
+		return nil, ErrDownloadingTar(fmt.Errorf("GET %s: %s", url, resp.Status))
 	}
 
 	return resp, nil
@@ -430,7 +430,7 @@ func tarxzf(location string, stream io.Reader) error {
 		switch header.Typeflag {
 		case tar.TypeDir:
 			// File traversal is required to store the extracted manifests at the right place
-			if os.MkdirAll(path.Join(location, header.Name), 0750) != nil {
+			if err := os.MkdirAll(path.Join(location, header.Name), 0750); err != nil {
 				return ErrTarXZF(err)
 			}
 		case tar.TypeReg:
@@ -450,12 +450,12 @@ func tarxzf(location string, stream io.Reader) error {
 
 			if header.FileInfo().Name() == "istioctl" {
 				// istioctl binary needs to be executable
-				if os.Chmod(outFile.Name(), 0750) != nil {
+				if err := os.Chmod(outFile.Name(), 0750); err != nil {
 					return ErrMakingBinExecutable(err)
 				}
 			}
 		default:
-			return ErrTarXZF(err)
+			return ErrTarXZF(fmt.Errorf("unsupported entry %q of type %q", header.Name, header.Typeflag))
 		}
 	}
 

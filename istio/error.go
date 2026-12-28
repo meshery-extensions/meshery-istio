@@ -103,7 +103,7 @@ var (
 	// bundle
 	ErrGettingIstioReleaseCode = "1026"
 
-	// ErrUnsupportedPlatformCode implies unavailbility of Istio on the
+	// ErrUnsupportedPlatformCode implies unavailability of Istio on the
 	// requested platform
 	ErrUnsupportedPlatformCode = "1027"
 

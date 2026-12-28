@@ -196,9 +196,24 @@ func (istio *Istio) getIstioRelease(release string) (string, error) {
 		return "", ErrGettingIstioRelease(err)
 	}
 
-	err = extractTar(res)
+	// A partly unpacked release would be taken for a complete one by the next call, or by another install that runs
+	// at the same time. So unpack it elsewhere and move it into place once it is complete.
+	unpacked, err := os.MkdirTemp(downloadLocation, releaseName+"-")
 	if err != nil {
+		_ = res.Body.Close()
 		return "", ErrGettingIstioRelease(err)
+	}
+	defer func() { _ = os.RemoveAll(unpacked) }()
+
+	if err := extractTar(unpacked, res); err != nil {
+		return "", ErrGettingIstioRelease(err)
+	}
+	releasePath := path.Join(downloadLocation, releaseName)
+	if err := os.Rename(path.Join(unpacked, releaseName), releasePath); err != nil {
+		// Another install of this version may have finished first, then its files are used.
+		if _, statErr := os.Stat(releasePath); statErr != nil {
+			return "", ErrGettingIstioRelease(err)
+		}
 	}
 
 	return releaseName, nil
@@ -224,13 +239,13 @@ func downloadTar(releaseName, release string) (*http.Response, error) {
 
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
-		return nil, ErrDownloadingTar(err)
+		return nil, ErrDownloadingTar(fmt.Errorf("GET %s: %s", url, resp.Status))
 	}
 
 	return resp, nil
 }
 
-func extractTar(res *http.Response) error {
+func extractTar(location string, res *http.Response) error {
 	// Close the response body
 	defer func() {
 		if err := res.Body.Close(); err != nil {
@@ -242,12 +257,12 @@ func extractTar(res *http.Response) error {
 	case "darwin":
 		fallthrough
 	case "linux":
-		if err := tarxzf(downloadLocation, res.Body); err != nil {
+		if err := tarxzf(location, res.Body); err != nil {
 			//ErrExtracingFromTar
 			return ErrUnpackingTar(err)
 		}
 	case "windows":
-		if err := unzip(downloadLocation, res.Body); err != nil {
+		if err := unzip(location, res.Body); err != nil {
 			return ErrUnpackingTar(err)
 		}
 	}
@@ -430,7 +445,7 @@ func tarxzf(location string, stream io.Reader) error {
 		switch header.Typeflag {
 		case tar.TypeDir:
 			// File traversal is required to store the extracted manifests at the right place
-			if os.MkdirAll(path.Join(location, header.Name), 0750) != nil {
+			if err := os.MkdirAll(path.Join(location, header.Name), 0750); err != nil {
 				return ErrTarXZF(err)
 			}
 		case tar.TypeReg:
@@ -450,12 +465,12 @@ func tarxzf(location string, stream io.Reader) error {
 
 			if header.FileInfo().Name() == "istioctl" {
 				// istioctl binary needs to be executable
-				if os.Chmod(outFile.Name(), 0750) != nil {
+				if err := os.Chmod(outFile.Name(), 0750); err != nil {
 					return ErrMakingBinExecutable(err)
 				}
 			}
 		default:
-			return ErrTarXZF(err)
+			return ErrTarXZF(fmt.Errorf("unsupported entry %q of type %q", header.Name, header.Typeflag))
 		}
 	}
 

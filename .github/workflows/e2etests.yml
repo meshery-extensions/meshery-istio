@@ -46,8 +46,12 @@ jobs:
           curl -fsSL --retry 3 "$url.sha256" | sha256sum --check
           tar -xzf "$archive"
           istio="istio-$VERSION"
+          # Meshery's kubernetes model registers HorizontalPodAutoscaler only as
+          # autoscaling/v1, so the autoscaling/v2 HPA istiod gets by default cannot
+          # be deployed from a design. The tests need one istiod replica, not autoscaling.
           for profile in demo minimal; do
-            "$istio/bin/istioctl" manifest generate --cluster-specific=false --set "profile=$profile" > "$profile.yaml"
+            "$istio/bin/istioctl" manifest generate --cluster-specific=false --set "profile=$profile" \
+              --set values.pilot.autoscaleEnabled=false > "$profile.yaml"
           done
 
           mkdir patterns

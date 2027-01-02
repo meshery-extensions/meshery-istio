@@ -38,6 +38,40 @@ func New(c meshkitCfg.Handler, l logger.Handler, kc meshkitCfg.Handler, ev *even
 	}
 }
 
+// smiConformanceOptions builds the SMI conformance test options for a
+// request. The request kubeconfigs must be included: RunSMITest only runs
+// tests for the clusters in Kubeconfigs, so omitting them reports a
+// successful run without executing any test cases.
+func smiConformanceOptions(operationID, manifest string, kubeConfigs []string) adapter.SMITestOptions {
+	return adapter.SMITestOptions{
+		Ctx:         context.TODO(),
+		OperationID: operationID,
+		Labels: map[string]string{
+			"istio-injection": "enabled",
+		},
+		Namespace:   "meshery",
+		Manifest:    manifest,
+		Annotations: make(map[string]string),
+		Kubeconfigs: kubeConfigs,
+	}
+}
+
+// runSMITestPerCluster runs the SMI conformance test once per kubeconfig,
+// sequentially. RunSMITest starts a concurrent worker per kubeconfig and
+// those workers share endpoint and result state, so passing several
+// kubeconfigs in one call can test one cluster twice, skip another, and
+// report counts that do not cover every cluster. One kubeconfig per call
+// avoids that; every cluster is attempted and all errors are collected.
+func runSMITestPerCluster(run func(adapter.SMITestOptions) error, operationID, manifest string, kubeConfigs []string) []error {
+	var errs []error
+	for _, kubeConfig := range kubeConfigs {
+		if err := run(smiConformanceOptions(operationID, manifest, []string{kubeConfig})); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errs
+}
+
 // ApplyOperation applies the operation on istio
 func (istio *Istio) ApplyOperation(ctx context.Context, opReq adapter.OperationRequest) error {
 	err := istio.CreateKubeconfigs(opReq.K8sConfigs)
@@ -107,19 +141,23 @@ func (istio *Istio) ApplyOperation(ctx context.Context, opReq adapter.OperationR
 	case common.SmiConformanceOperation:
 		go func(hh *Istio, ee *meshes.EventsResponse) {
 			name := operations[opReq.OperationName].Description
-			_, err := hh.RunSMITest(adapter.SMITestOptions{
-				Ctx:         context.TODO(),
-				OperationID: ee.OperationId,
-				Labels: map[string]string{
-					"istio-injection": "enabled",
+			smiErrs := runSMITestPerCluster(
+				func(opts adapter.SMITestOptions) error {
+					_, err := hh.RunSMITest(opts)
+					return err
 				},
-				Namespace:   "meshery",
-				Manifest:    string(operations[opReq.OperationName].Templates[0]),
-				Annotations: make(map[string]string),
-			})
-			if err != nil {
+				ee.OperationId,
+				string(operations[opReq.OperationName].Templates[0]),
+				kubeConfigs,
+			)
+			if len(smiErrs) > 0 {
+				// Report every cluster's error in Details, but derive the
+				// metadata from the first error: it is the meshkit error
+				// RunSMITest returned, whereas a joined error is not a
+				// meshkit *Error and errors.GetCode would panic on it.
+				err := smiErrs[0]
 				ee.Summary = fmt.Sprintf("Error while %s %s test", status.Running, name)
-				ee.Details = err.Error()
+				ee.Details = stderrors.Join(smiErrs...).Error()
 				ee.ErrorCode = errors.GetCode(err)
 				ee.ProbableCause = errors.GetCause(err)
 				ee.SuggestedRemediation = errors.GetRemedy(err)

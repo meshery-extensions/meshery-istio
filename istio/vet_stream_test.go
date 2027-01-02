@@ -11,8 +11,9 @@ import (
 	"github.com/layer5io/meshkit/utils/events"
 )
 
-// collectEvents returns the next n events published to sub, failing the test
-// if they don't arrive in time.
+// collectEvents returns the n events published to sub, failing the test if
+// they don't arrive in time or more follow. Events are published on their own
+// goroutines, so an extra one may arrive after the first n.
 func collectEvents(t *testing.T, sub chan interface{}, n int) []*meshes.EventsResponse {
 	t.Helper()
 	var got []*meshes.EventsResponse
@@ -23,6 +24,11 @@ func collectEvents(t *testing.T, sub chan interface{}, n int) []*meshes.EventsRe
 		case <-time.After(5 * time.Second):
 			t.Fatalf("got %d events, want %d", len(got), n)
 		}
+	}
+	select {
+	case e := <-sub:
+		t.Fatalf("got an extra event %q, want %d events", e.(*meshes.EventsResponse).Summary, n)
+	case <-time.After(200 * time.Millisecond):
 	}
 	return got
 }

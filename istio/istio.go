@@ -38,6 +38,24 @@ func New(c meshkitCfg.Handler, l logger.Handler, kc meshkitCfg.Handler, ev *even
 	}
 }
 
+// smiConformanceOptions builds the SMI conformance test options for a
+// request. The request kubeconfigs must be included: RunSMITest only runs
+// tests for the clusters in Kubeconfigs, so omitting them reports a
+// successful run without executing any test cases.
+func smiConformanceOptions(operationID, manifest string, kubeConfigs []string) adapter.SMITestOptions {
+	return adapter.SMITestOptions{
+		Ctx:         context.TODO(),
+		OperationID: operationID,
+		Labels: map[string]string{
+			"istio-injection": "enabled",
+		},
+		Namespace:   "meshery",
+		Manifest:    manifest,
+		Annotations: make(map[string]string),
+		Kubeconfigs: kubeConfigs,
+	}
+}
+
 // ApplyOperation applies the operation on istio
 func (istio *Istio) ApplyOperation(ctx context.Context, opReq adapter.OperationRequest) error {
 	err := istio.CreateKubeconfigs(opReq.K8sConfigs)
@@ -107,16 +125,11 @@ func (istio *Istio) ApplyOperation(ctx context.Context, opReq adapter.OperationR
 	case common.SmiConformanceOperation:
 		go func(hh *Istio, ee *meshes.EventsResponse) {
 			name := operations[opReq.OperationName].Description
-			_, err := hh.RunSMITest(adapter.SMITestOptions{
-				Ctx:         context.TODO(),
-				OperationID: ee.OperationId,
-				Labels: map[string]string{
-					"istio-injection": "enabled",
-				},
-				Namespace:   "meshery",
-				Manifest:    string(operations[opReq.OperationName].Templates[0]),
-				Annotations: make(map[string]string),
-			})
+			_, err := hh.RunSMITest(smiConformanceOptions(
+				ee.OperationId,
+				string(operations[opReq.OperationName].Templates[0]),
+				kubeConfigs,
+			))
 			if err != nil {
 				ee.Summary = fmt.Sprintf("Error while %s %s test", status.Running, name)
 				ee.Details = err.Error()

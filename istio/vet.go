@@ -53,11 +53,12 @@ func (istio *Istio) RunVet(ch chan<- *meshes.EventsResponse, kubeconfigs []strin
 					ComponentName: internalconfig.ServerConfig["name"],
 				}
 				e.EventType = meshes.EventType_ERROR
-				e.Details = ErrCreatingIstioClient(err).Error()
+				clientErr := ErrCreatingIstioClient(err)
+				e.Details = clientErr.Error()
 				e.Summary = "Unable to create k8s client"
-				e.ErrorCode = errors.GetCode(err)
-				e.ProbableCause = errors.GetCause(err)
-				e.SuggestedRemediation = errors.GetRemedy(err)
+				e.ErrorCode = errors.GetCode(clientErr)
+				e.ProbableCause = errors.GetCause(clientErr)
+				e.SuggestedRemediation = errors.GetRemedy(clientErr)
 				ch <- e
 				return
 			}
@@ -68,11 +69,12 @@ func (istio *Istio) RunVet(ch chan<- *meshes.EventsResponse, kubeconfigs []strin
 					ComponentName: internalconfig.ServerConfig["name"],
 				}
 				e.EventType = meshes.EventType_ERROR
-				e.Details = ErrCreatingIstioClient(err).Error()
+				clientErr := ErrCreatingIstioClient(err)
+				e.Details = clientErr.Error()
 				e.Summary = "Unable to create istio client"
-				e.ErrorCode = errors.GetCode(err)
-				e.ProbableCause = errors.GetCause(err)
-				e.SuggestedRemediation = errors.GetRemedy(err)
+				e.ErrorCode = errors.GetCode(clientErr)
+				e.ProbableCause = errors.GetCause(clientErr)
+				e.SuggestedRemediation = errors.GetRemedy(clientErr)
 				ch <- e
 				return
 			}
@@ -106,11 +108,12 @@ func (istio *Istio) RunVet(ch chan<- *meshes.EventsResponse, kubeconfigs []strin
 					ComponentName: internalconfig.ServerConfig["name"],
 				}
 				e.EventType = meshes.EventType_ERROR
-				e.Details = ErrIstioVetSync(fmt.Errorf("istio service mesh was either not found or is not deployed")).Error()
+				syncErr := ErrIstioVetSync(fmt.Errorf("istio service mesh was either not found or is not deployed"))
+				e.Details = syncErr.Error()
 				e.Summary = "Failed to sync: Request timed out"
-				e.ErrorCode = errors.GetCode(err)
-				e.ProbableCause = errors.GetCause(err)
-				e.SuggestedRemediation = errors.GetRemedy(err)
+				e.ErrorCode = errors.GetCode(syncErr)
+				e.ProbableCause = errors.GetCause(syncErr)
+				e.SuggestedRemediation = errors.GetRemedy(syncErr)
 				ch <- e
 				close(stopCh)
 				return
@@ -122,11 +125,12 @@ func (istio *Istio) RunVet(ch chan<- *meshes.EventsResponse, kubeconfigs []strin
 						ComponentName: internalconfig.ServerConfig["name"],
 					}
 					e.EventType = meshes.EventType_ERROR
-					e.Details = ErrIstioVetSync(fmt.Errorf("%s", inf)).Error()
+					syncErr := ErrIstioVetSync(fmt.Errorf("%s", inf))
+					e.Details = syncErr.Error()
 					e.Summary = "Failed to sync"
-					e.ErrorCode = errors.GetCode(err)
-					e.ProbableCause = errors.GetCause(err)
-					e.SuggestedRemediation = errors.GetRemedy(err)
+					e.ErrorCode = errors.GetCode(syncErr)
+					e.ProbableCause = errors.GetCause(syncErr)
+					e.SuggestedRemediation = errors.GetRemedy(syncErr)
 					ch <- e
 					return
 				}
@@ -142,11 +146,12 @@ func (istio *Istio) RunVet(ch chan<- *meshes.EventsResponse, kubeconfigs []strin
 					ComponentName: internalconfig.ServerConfig["name"],
 				}
 				e.EventType = meshes.EventType_ERROR
-				e.Details = ErrIstioVetSync(fmt.Errorf("istio service mesh was either not found or is not deployed")).Error()
+				syncErr := ErrIstioVetSync(fmt.Errorf("istio service mesh was either not found or is not deployed"))
+				e.Details = syncErr.Error()
 				e.Summary = "Failed to sync: Request timed out"
-				e.ErrorCode = errors.GetCode(err)
-				e.ProbableCause = errors.GetCause(err)
-				e.SuggestedRemediation = errors.GetRemedy(err)
+				e.ErrorCode = errors.GetCode(syncErr)
+				e.ProbableCause = errors.GetCause(syncErr)
+				e.SuggestedRemediation = errors.GetRemedy(syncErr)
 				ch <- e
 				close(stopCh)
 				return
@@ -158,11 +163,12 @@ func (istio *Istio) RunVet(ch chan<- *meshes.EventsResponse, kubeconfigs []strin
 						ComponentName: internalconfig.ServerConfig["name"],
 					}
 					e.EventType = meshes.EventType_ERROR
-					e.Details = ErrIstioVetSync(fmt.Errorf("%s", inf)).Error()
+					syncErr := ErrIstioVetSync(fmt.Errorf("%s", inf))
+					e.Details = syncErr.Error()
 					e.Summary = "Failed to sync"
-					e.ErrorCode = errors.GetCode(err)
-					e.ProbableCause = errors.GetCause(err)
-					e.SuggestedRemediation = errors.GetRemedy(err)
+					e.ErrorCode = errors.GetCode(syncErr)
+					e.ProbableCause = errors.GetCause(syncErr)
+					e.SuggestedRemediation = errors.GetRemedy(syncErr)
 					ch <- e
 					return
 				}

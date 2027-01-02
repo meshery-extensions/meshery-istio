@@ -40,6 +40,12 @@ loop:
 		if e.EventType != meshes.EventType_ERROR {
 			t.Errorf("expected error event, got %v: %s", e.EventType, e.Summary)
 		}
+		// Metadata must come from the constructed meshkit error, not the
+		// raw client error: errors.GetCode/GetCause/GetRemedy panic on a
+		// non-meshkit (or nil) error.
+		if e.ErrorCode == "" || e.Details == "" {
+			t.Errorf("expected error code and details from constructed error, got code=%q details=%q", e.ErrorCode, e.Details)
+		}
 	}
 }
 

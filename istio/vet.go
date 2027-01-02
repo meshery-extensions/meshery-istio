@@ -59,6 +59,7 @@ func (istio *Istio) RunVet(ch chan<- *meshes.EventsResponse, kubeconfigs []strin
 				e.ProbableCause = errors.GetCause(err)
 				e.SuggestedRemediation = errors.GetRemedy(err)
 				ch <- e
+				return
 			}
 			istioClient, err := istioclient.New(&mclient.RestConfig)
 			if err != nil {
@@ -73,6 +74,7 @@ func (istio *Istio) RunVet(ch chan<- *meshes.EventsResponse, kubeconfigs []strin
 				e.ProbableCause = errors.GetCause(err)
 				e.SuggestedRemediation = errors.GetRemedy(err)
 				ch <- e
+				return
 			}
 
 			kubeInformerFactory := informers.NewSharedInformerFactory(mclient.KubeClient, 0)
@@ -209,6 +211,10 @@ func (istio *Istio) RunVet(ch chan<- *meshes.EventsResponse, kubeconfigs []strin
 			}
 		}(k8sconfig)
 	}
+	// Wait for every per-cluster goroutine to finish sending before the
+	// deferred close(ch) runs, otherwise the channel closes first and a
+	// goroutine's send panics with "send on closed channel".
+	wg.Wait()
 }
 
 // StreamWarn streams a warning message to the channel

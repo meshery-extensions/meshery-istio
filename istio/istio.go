@@ -2,7 +2,6 @@ package istio
 
 import (
 	"context"
-	stderrors "errors"
 	"fmt"
 
 	"github.com/layer5io/meshery-adapter-library/adapter"
@@ -212,17 +211,7 @@ func (istio *Istio) ApplyOperation(ctx context.Context, opReq adapter.OperationR
 			responseChan := make(chan *meshes.EventsResponse, 1)
 
 			go hh.RunVet(responseChan, kubeConfigs)
-
-			for msg := range responseChan {
-				switch msg.EventType {
-				case meshes.EventType_ERROR:
-					istio.StreamErr(msg, ErrIstioVet(stderrors.New(msg.Details)))
-				case meshes.EventType_WARN:
-					istio.StreamWarn(msg, ErrIstioVet(stderrors.New(msg.Details)))
-				default:
-					istio.StreamInfo(msg)
-				}
-			}
+			hh.streamVetResults(ee, responseChan)
 
 			istio.Log.Info("Done")
 		}(istio, e)
